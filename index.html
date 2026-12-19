@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Dockly</title>
+<style>
+  :root {
+    --bg: #0b0b0d; --fg: #f4f4f4; --dim: #7c7c84; --red: #e10600;
+    --panel: #16161a; --line: #26262c; --track: #2a2a30;
+    --fast: #3ddc84; --slow: #ffd400; --late: #e10600;
+  }
+  body.night { --fg: #a33; --dim: #551c1c; --red: #7a1010; --fast: #7a1010; --slow: #7a1010; --late: #7a1010; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; color: var(--fg); overflow: hidden;
+    user-select: none; -webkit-user-select: none;
+    font-family: "Roboto Condensed", "Arial Narrow", sans-serif-condensed, system-ui, sans-serif;
+    background:
+      repeating-linear-gradient(45deg, #0e0e11 0 6px, #0b0b0d 6px 12px);
+  }
+  /* Red stripe: thick block on the left, thin line running across */
+  #stripe { position: fixed; top: 0; left: 0; right: 0; height: 6px; background: var(--red); }
+  #stripe::before { content: ""; position: absolute; top: 0; left: 0; width: 22vw;
+    height: 14px; background: var(--red); clip-path: polygon(0 0, 100% 0, 96% 100%, 0 100%); }
+
+  #stage { height: 100%; display: flex; flex-direction: column; justify-content: center;
+    align-items: center; gap: 1.6vh; transition: transform 2s ease; padding-top: 3vh; }
+
+  .tt { font-weight: 800; font-style: italic; letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums; text-transform: uppercase; }
+
+  #time { font-size: min(22vw, 32vh); line-height: .9; }
+  /* Salaah strip */
+  #salaah { display: flex; gap: .8vw; }
+  .sl { background: var(--panel); border: 1px solid var(--line); padding: .35em .8em;
+    text-align: center; font-size: min(3vw, 4.2vh); line-height: 1.1; transform: skewX(-10deg); }
+  .sl small { display: block; font-size: .62em; color: var(--dim); letter-spacing: .08em; }
+  .sl.next { background: var(--red); border-color: var(--red); color: #fff; }
+  .sl.next small { color: #fff; }
+  .sl.past { opacity: .45; }
+  #nextSalaah { font-size: min(3vw, 4vh); color: var(--dim); letter-spacing: .08em; min-height: 1.1em; }
+  #nextSalaah em { color: var(--fg); font-style: inherit; }
+  #date { font-size: min(4.5vw, 5.5vh); color: var(--dim); letter-spacing: .12em; }
+
+  /* Timing-tower chips */
+  #row { display: flex; gap: 2vw; }
+  .chip { display: flex; align-items: stretch; background: var(--panel);
+    border: 1px solid var(--line); font-size: min(4vw, 5vh); }
+  .chip b { background: var(--red); color: #fff; padding: .2em .55em; font-size: .7em;
+    display: flex; align-items: center; clip-path: polygon(0 0, 100% 0, 88% 100%, 0 100%);
+    padding-right: .9em; }
+  .chip span { padding: .2em .7em; }
+
+  /* Session panel */
+  #session { width: min(78vw, 900px); display: none; flex-direction: column; gap: 1vh; }
+  #session.on { display: flex; }
+  #sessTop { display: flex; justify-content: space-between; align-items: baseline;
+    font-size: min(5vw, 7vh); }
+  #sessLabel { color: var(--red); }
+  #track { position: relative; height: min(2.4vw, 3vh); background: var(--track);
+    transform: skewX(-20deg); overflow: hidden; }
+  #fill { position: absolute; inset: 0 auto 0 0; width: 0%; background: var(--fast);
+    transition: width .25s linear, background 1s; }
+  #flag { position: absolute; right: 0; top: 0; bottom: 0; width: 4%;
+    background: repeating-conic-gradient(#fff 0 25%, #111 0 50%) 0 0 / 50% 50%; }
+
+  #prompt { font-size: min(4.2vw, 5.5vh); text-align: center; min-height: 1.2em; }
+  #sessTop.pit #sessLabel { animation: flash 1s steps(2) infinite; }
+  @keyframes flash { 50% { opacity: .25; } }
+  #lapRow { display: flex; align-items: center; gap: 1.5vw; }
+  #segs { display: flex; gap: 4px; }
+  .seg { width: min(3vw, 4vh); height: min(1.2vw, 1.6vh); background: var(--track); transform: skewX(-20deg); }
+  .seg.done { background: var(--red); }
+  #lap { font-size: min(3.6vw, 4.5vh); color: var(--dim); letter-spacing: .1em; }
+  #lap em { color: var(--fg); font-style: inherit; }
+
+  /* Start lights overlay */
+  #lights { position: fixed; z-index: 20; inset: 0; background: rgba(0,0,0,.92); display: none;
+    justify-content: center; align-items: center; gap: 3vw; }
+  #lights.on { display: flex; }
+  .light { width: min(12vw, 18vh); aspect-ratio: 1; border-radius: 50%;
+    background: #2a0000; border: 4px solid #111; box-shadow: inset 0 0 20px #000; }
+  .light.lit { background: radial-gradient(circle at 40% 35%, #ff5a4f, #e10600 55%, #8a0400);
+    box-shadow: 0 0 40px #e10600; }
+
+  /* Buttons */
+  #bar { position: fixed; z-index: 10; bottom: 0; left: 0; right: 0; display: flex; justify-content: center;
+    gap: 1.2vw; padding: 2vh; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #bar.show { opacity: 1; pointer-events: auto; }
+  #apps { position: fixed; z-index: 10; top: 3vh; right: 2vw; display: flex; flex-direction: column;
+    gap: 1.2vh; opacity: 0; transition: opacity .4s; pointer-events: none; }
+  #apps.show { opacity: 1; pointer-events: auto; }
+  #apps a { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+    border-right: 4px solid var(--red); padding: 1.2vh 2vw; text-decoration: none;
+    font-weight: 700; font-style: italic; text-transform: uppercase; white-space: nowrap;
+    font-size: min(3vw, 4.2vh); transform: skewX(-10deg); text-align: right; }
+  button { background: var(--panel); color: var(--fg); border: 1px solid var(--line);
+    border-left: 4px solid var(--red); padding: 1.2vh 2vw; white-space: nowrap; font: inherit;
+    font-weight: 700; font-style: italic; text-transform: uppercase;
+    font-size: min(3vw, 4.2vh); transform: skewX(-10deg); }
+</style>
+</head>
+<body>
+<div id="stripe"></div>
+
+<div id="stage">
+  <div id="time" class="tt">--:--</div>
+  <div id="date" class="tt"></div>
+  <div id="row">
+    <div class="chip tt"><b>TEMP</b><span id="weather">…</span></div>
+    <div class="chip tt" id="battChip" hidden><b>BATT</b><span id="battery"></span></div>
+    <div class="chip tt"><b>SUN</b><span id="sun">…</span></div>
+  </div>
+  <div id="salaah" class="tt"></div>
+  <div id="nextSalaah" class="tt"></div>
+
+  <div id="session">
+    <div id="sessTop" class="tt">
+      <span id="sessLabel">FOCUS</span>
+      <span id="sessTime">25:00</span>
+    </div>
+    <div id="track"><div id="fill"></div><div id="flag"></div></div>
+    <div id="prompt" class="tt"></div>
+  </div>
+
+  <div id="lapRow">
+    <div id="lap" class="tt">LAP <em id="lapNum">0</em>/<span id="lapTarget">6</span></div>
+    <div id="segs"></div>
+  </div>
+</div>
+
+<div id="lights">
+  <div class="light"></div><div class="light"></div><div class="light"></div>
+  <div class="light"></div><div class="light"></div>
+</div>
+
+<div id="bar">
+  <span id="focusBtns" style="display:contents"></span>
+  <button id="btnBreak">Break 5</button>
+  <button id="btnStop">Box</button>
+  <button id="btnFull">Full</button>
+</div>
+<div id="apps"></div>
+
+<script>
+// ---------- Settings: change these to suit you ----------
+const SETTINGS = {
+  hour12: false,                 // true = 3:45 PM style
+  focusOptions: [15, 25, 45],   // one Focus button per length, in minutes
+  breakMin: 5,
+  // App shortcuts (Android). package = the app's Play Store id; web = fallback if not installed.
+  apps: [
+    { label: '♪ Spotify',  scheme: 'spotify', path: '',
+      package: 'com.spotify.music', web: 'https://open.spotify.com' },
+    { label: '▦ Calendar', scheme: 'content', path: 'com.android.calendar/time/',
+      package: 'com.google.android.calendar', web: 'https://calendar.google.com' },
+  ],
+  // Salaah times: Springs, Gauteng. Karachi method (18°/18°), Hanafi Asr.
+  salaahLat: -26.2584, salaahLon: 28.4717,
+  salaahMethod: 1,               // 1 = University of Islamic Sciences, Karachi
+  salaahSchool: 1,               // 1 = Hanafi Asr
+  // Minutes to add or subtract so times match your masjid's timetable
+  salaahAdjust: { Fajr: 0, Dhuhr: 0, Asr: 0, Maghrib: 0, Isha: 0 },
+  startLights: true,             // five red lights before each focus session
+  autoBreak: true,               // break starts by itself when a focus lap ends
+  pitWarnMin: 2,                 // warning this many minutes before a session ends
+  lapTarget: 6,                  // daily goal; tap the lap counter to change it
+  breakPrompts: [
+    'Drink a glass of water', 'Stand up and stretch', 'Look out a window for 20 seconds',
+    'Walk to another room and back', 'Roll your shoulders 10 times', 'Breathe in 4, out 6, five times',
+    'Refill your bottle', 'Step outside for fresh air'],
+  nightStart: 22, nightEnd: 6,   // dim red mode between these hours
+  fallbackLat: -26.2041,         // Johannesburg, used if location is refused
+  fallbackLon: 28.0473,
+  weatherEveryMin: 30,
+  shiftEveryMin: 1,              // moves content a little to stop screen burn-in
+};
+
+const $ = id => document.getElementById(id);
+$('btnBreak').textContent = `Break ${SETTINGS.breakMin}`;
+
+// ---------- Clock and date ----------
+function tick() {
+  const now = new Date();
+  $('time').textContent = now.toLocaleTimeString('en-ZA',
+    { hour: '2-digit', minute: '2-digit', hour12: SETTINGS.hour12 });
+  $('date').textContent = now.toLocaleDateString('en-ZA',
+    { weekday: 'long', day: 'numeric', month: 'long' });
+  const h = now.getHours();
+  const night = SETTINGS.nightStart > SETTINGS.nightEnd
+    ? (h >= SETTINGS.nightStart || h < SETTINGS.nightEnd)
+    : (h >= SETTINGS.nightStart && h < SETTINGS.nightEnd);
+  document.body.classList.toggle('night', night);
+  document.body.style.filter = night ? 'brightness(0.6)' : '';
+  showLaps();
+}
+setInterval(tick, 1000); tick();
+
+// ---------- Burn-in protection ----------
+setInterval(() => {
+  const x = Math.round(Math.random() * 30 - 15);
+  const y = Math.round(Math.random() * 30 - 15);
+  $('stage').style.transform = `translate(${x}px, ${y}px)`;
+}, SETTINGS.shiftEveryMin * 60000);
+
+// ---------- Weather (Open-Meteo, free, no key) ----------
+const WX = {0:'☀️',1:'🌤️',2:'⛅',3:'☁️',45:'🌫️',48:'🌫️',51:'🌦️',53:'🌦️',55:'🌦️',
+  61:'🌧️',63:'🌧️',65:'🌧️',71:'🌨️',73:'🌨️',75:'🌨️',80:'🌦️',81:'🌧️',82:'⛈️',
+  95:'⛈️',96:'⛈️',99:'⛈️'};
+let coords = null;
+function getCoords() {
+  return new Promise(resolve => {
+    if (coords) return resolve(coords);
+    if (!navigator.geolocation) return resolve([SETTINGS.fallbackLat, SETTINGS.fallbackLon]);
+    navigator.geolocation.getCurrentPosition(
+      p => resolve(coords = [p.coords.latitude, p.coords.longitude]),
+      () => resolve(coords = [SETTINGS.fallbackLat, SETTINGS.fallbackLon]),
+      { timeout: 10000 });
+  });
+}
+async function weather() {
+  try {
+    const [lat, lon] = await getCoords();
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}`
+      + `&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto`;
+    const d = await (await fetch(url)).json();
+    const t = Math.round(d.current.temperature_2m);
+    const hi = Math.round(d.daily.temperature_2m_max[0]);
+    const lo = Math.round(d.daily.temperature_2m_min[0]);
+    $('weather').textContent = `${WX[d.current.weather_code] || ''} ${t}° · ${lo}/${hi}`;
+  } catch { $('weather').textContent = 'OFFLINE'; }
+}
+weather(); setInterval(weather, SETTINGS.weatherEveryMin * 60000);
+
+// ---------- Salaah times and sunrise / sunset (AlAdhan, free, no key) ----------
+const SALAAH = [['Fajr','FAJR'],['Dhuhr','ZUHR'],['Asr','ASR'],['Maghrib','MAGHRIB'],['Isha','ESHA']];
+let salaahDay = null, salaahTimes = null;
+const pad = n => String(n).padStart(2, '0');
+const localDate = d => `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+function toMin(hhmm) { const [h, m] = hhmm.slice(0, 5).split(':').map(Number); return h * 60 + m; }
+function fromMin(t) { t = (t + 1440) % 1440; return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; }
+
+async function loadSalaah() {
+  const day = localDate(new Date());
+  if (salaahDay === day) return;
+  const key = 'dockly-salaah-' + day;
+  let t = JSON.parse(localStorage.getItem(key) || 'null');
+  if (!t) {
+    try {
+      const url = `https://api.aladhan.com/v1/timings/${day}?latitude=${SETTINGS.salaahLat}`
+        + `&longitude=${SETTINGS.salaahLon}&method=${SETTINGS.salaahMethod}`
+        + `&school=${SETTINGS.salaahSchool}&timezonestring=Africa/Johannesburg`;
+      t = (await (await fetch(url)).json()).data.timings;
+      localStorage.setItem(key, JSON.stringify(t));
+    } catch { $('nextSalaah').textContent = 'SALAAH TIMES OFFLINE'; return; }
+  }
+  salaahDay = day; salaahTimes = t;
+  $('sun').textContent = `↑${t.Sunrise.slice(0, 5)} ↓${t.Sunset.slice(0, 5)}`;
+  $('salaah').innerHTML = SALAAH.map(([k, label]) =>
+    `<div class="sl" data-k="${k}"><small>${label}</small>${fromMin(toMin(t[k]) + (SETTINGS.salaahAdjust[k] || 0))}</div>`).join('');
+  showSalaah();
+}
+function showSalaah() {
+  if (!salaahTimes) return;
+  const now = new Date(), nowMin = now.getHours() * 60 + now.getMinutes();
+  let next = null;
+  document.querySelectorAll('.sl').forEach(el => {
+    const k = el.dataset.k, at = toMin(salaahTimes[k]) + (SETTINGS.salaahAdjust[k] || 0);
+    const isNext = !next && at > nowMin;
+    if (isNext) next = { label: el.querySelector('small').textContent, at };
+    el.classList.toggle('next', isNext);
+    el.classList.toggle('past', at <= nowMin);
+  });
+  if (next) {
+    const left = next.at - nowMin;
+    const txt = left >= 60 ? `${Math.floor(left / 60)}H ${pad(left % 60)}M` : `${left} MIN`;
+    $('nextSalaah').innerHTML = `${next.label} IN <em>${txt}</em>`;
+  } else {
+    $('nextSalaah').innerHTML = 'ALL SALAAH DONE TODAY';
+  }
+}
+loadSalaah();
+setInterval(() => { loadSalaah(); showSalaah(); }, 30000);
+
+// ---------- Battery (Android Chrome only) ----------
+if (navigator.getBattery) {
+  navigator.getBattery().then(b => {
+    $('battChip').hidden = false;
+    const show = () => $('battery').textContent =
+      `${b.charging ? '⚡' : ''}${Math.round(b.level * 100)}%`;
+    b.addEventListener('levelchange', show);
+    b.addEventListener('chargingchange', show);
+    show();
+  });
+}
+
+// ---------- Lap counter: focus sessions finished today ----------
+function todayKey() { return 'dockly-laps-' + new Date().toISOString().slice(0, 10); }
+function getLaps() { return Number(localStorage.getItem(todayKey()) || 0); }
+function addLap() { localStorage.setItem(todayKey(), getLaps() + 1); showLaps(); }
+function getTarget() { return Number(localStorage.getItem('dockly-target') || SETTINGS.lapTarget); }
+function showLaps() {
+  const laps = getLaps(), target = getTarget();
+  $('lapNum').textContent = laps;
+  $('lapTarget').textContent = target;
+  const segs = $('segs');
+  if (segs.childElementCount !== target) {
+    segs.innerHTML = '<div class="seg"></div>'.repeat(target);
+  }
+  [...segs.children].forEach((el, i) => el.classList.toggle('done', i < laps));
+}
+$('lapRow').onclick = e => {
+  e.stopPropagation();
+  const v = parseInt(prompt('Daily lap target (1-12)', getTarget()), 10);
+  if (v >= 1 && v <= 12) { localStorage.setItem('dockly-target', v); showLaps(); }
+};
+
+// ---------- Session timer with lap progress bar ----------
+let sess = null;   // { kind, start, end }
+function startSession(kind, focusMin) {
+  const min = kind === 'FOCUS' ? focusMin : SETTINGS.breakMin;
+  const now = Date.now();
+  sess = { kind, start: now, end: now + min * 60000, warned: false };
+  $('sessLabel').textContent = kind;
+  $('sessTop').classList.remove('pit');
+  const list = SETTINGS.breakPrompts;
+  $('prompt').textContent = kind === 'BREAK' ? list[Math.floor(Math.random() * list.length)] : '';
+  $('session').classList.add('on');
+}
+function stopSession() { sess = null; $('session').classList.remove('on'); }
+
+function beep(freq = 880, times = 3) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < times; i++) {
+      const o = ctx.createOscillator(); o.frequency.value = freq;
+      o.connect(ctx.destination);
+      o.start(ctx.currentTime + i * 0.4); o.stop(ctx.currentTime + i * 0.4 + 0.2);
+    }
+  } catch {}
+}
+
+setInterval(() => {
+  if (!sess) return;
+  const total = sess.end - sess.start;
+  const left = Math.max(0, sess.end - Date.now());
+  const done = 1 - left / total;
+  const m = String(Math.floor(left / 60000)).padStart(2, '0');
+  const s = String(Math.floor(left / 1000) % 60).padStart(2, '0');
+  $('sessTime').textContent = `${m}:${s}`;
+  $('fill').style.width = (done * 100).toFixed(1) + '%';
+  // Colour time left: green, then yellow from halfway, red in the last fifth
+  const share = left / total;
+  $('fill').style.background = share > 0.5 ? 'var(--fast)' : share > 0.2 ? 'var(--slow)' : 'var(--late)';
+  // Pit stop warning
+  if (!sess.warned && left <= SETTINGS.pitWarnMin * 60000 && total > SETTINGS.pitWarnMin * 60000) {
+    sess.warned = true;
+    $('sessLabel').textContent = sess.kind === 'FOCUS' ? 'PIT STOP SOON' : 'BACK ON TRACK SOON';
+    $('sessTop').classList.add('pit');
+    beep(660, 1); if (navigator.vibrate) navigator.vibrate(200);
+  }
+  if (left === 0) {
+    const wasFocus = sess.kind === 'FOCUS';
+    if (wasFocus) addLap();
+    beep(); if (navigator.vibrate) navigator.vibrate([300, 200, 300]);
+    stopSession();
+    if (wasFocus && SETTINGS.autoBreak) startSession('BREAK');
+  }
+}, 250);
+
+// ---------- Start lights: five reds on, then lights out and go ----------
+let lightsBusy = false;
+function startLights(then) {
+  if (!SETTINGS.startLights) return then();
+  if (lightsBusy) return;
+  lightsBusy = true;
+  const lamps = [...document.querySelectorAll('.light')];
+  lamps.forEach(l => l.classList.remove('lit'));
+  $('lights').classList.add('on');
+  lamps.forEach((l, i) => setTimeout(() => { l.classList.add('lit'); beep(440, 1); }, 1000 * (i + 1)));
+  const hold = 5000 + 400 + Math.random() * 1600;      // random pause, like a real start
+  setTimeout(() => {
+    lamps.forEach(l => l.classList.remove('lit'));
+    beep(1320, 1);
+    $('lights').classList.remove('on');
+    lightsBusy = false;
+    then();
+  }, hold);
+}
+
+SETTINGS.focusOptions.forEach(min => {
+  const btn = document.createElement('button');
+  btn.textContent = `Focus ${min}`;
+  btn.onclick = e => { e.stopPropagation(); hideBar(); startLights(() => startSession('FOCUS', min)); };
+  $('focusBtns').appendChild(btn);
+});
+$('btnBreak').onclick = e => { e.stopPropagation(); startSession('BREAK'); };
+$('btnStop').onclick  = e => { e.stopPropagation(); stopSession(); };
+
+// ---------- App shortcuts: Android intent links open the app, or the web version ----------
+SETTINGS.apps.forEach(app => {
+  const a = document.createElement('a');
+  a.textContent = app.label;
+  a.href = `intent://${app.path}#Intent;scheme=${app.scheme};package=${app.package};`
+    + `S.browser_fallback_url=${encodeURIComponent(app.web)};end`;
+  a.onclick = e => e.stopPropagation();
+  $('apps').appendChild(a);
+});
+
+// ---------- Keep the screen on ----------
+async function keepAwake() {
+  try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch {}
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') keepAwake();
+});
+
+// ---------- Full screen + tap to show buttons ----------
+$('btnFull').onclick = e => {
+  e.stopPropagation();
+  const el = document.documentElement;
+  (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+};
+let hideTimer;
+function hideBar() { $('bar').classList.remove('show'); $('apps').classList.remove('show'); }
+document.addEventListener('click', () => {
+  keepAwake();                        // wake lock needs a user tap first
+  $('bar').classList.add('show');
+  $('apps').classList.add('show');
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(hideBar, 5000);
+});
+
+// ---------- Offline support ----------
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
