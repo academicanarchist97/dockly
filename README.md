@@ -51,9 +51,9 @@ Tap the screen to show the buttons. They hide again after 5 seconds.
 The phone has to load Dockly over HTTPS, or screen-on, location and offline mode will not work.
 
 1. Open https://academicanarchist97.github.io/dockly/ in Chrome on the phone.
-3. Add it to the home screen: Chrome menu > **Add to Home screen**, or Safari share button > **Add to Home Screen**.
-4. Open it from the home screen icon, tap once and press **Full**.
-5. Put the phone on a charger in landscape.
+2. Add it to the home screen: Chrome menu > **Add to Home screen**, or Safari share button > **Add to Home Screen**.
+3. Open it from the home screen icon, tap once and press **Full**.
+4. Put the phone on a charger in landscape.
 
 Phone settings that help:
 
